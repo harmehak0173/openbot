@@ -151,6 +151,15 @@ const NOTHING_FROM_USER =
 const WAITS_FOR_USER =
   /\b(?:i['\u2019]ll|i will|i['\u2019]m going to|let me)\s+(?:now\s+)?(?:wait|hold|pause|stop)\b|\bwaiting\s+(?:for|on)\s+(?:you|your)\b/i;
 
+function stripMarkdown(text: string): string {
+  return text.replace(/^(\s*(?:>\s*)*)\*\s+/gmu, "$1- ").replace(/[*_`>#]/g, "");
+}
+
+function isUserQuestion(line: string): boolean {
+  const trimmed = line.trim();
+  return /[?？]/u.test(trimmed) && !ASKS_TO_CONTINUE.test(trimmed);
+}
+
 function lastLine(answer: string | undefined): string {
   return (answer?.trimEnd().split("\n").at(-1) ?? "").replace(/[*_`>#]/g, "").trim();
 }
@@ -161,7 +170,9 @@ function asksToContinue(answer: string | undefined): boolean {
 
 export function waitsForUser(answer: string | undefined): boolean {
   const line = lastLine(answer);
-  return (/[?？]/.test(line) && !ASKS_TO_CONTINUE.test(line)) || WAITS_FOR_USER.test(line);
+  if (isUserQuestion(line) || WAITS_FOR_USER.test(line)) return true;
+  if (!answer) return false;
+  return closingParts(stripMarkdown(answer)).asksBeforeList;
 }
 
 const FUTURE_CHECK_IN =
@@ -491,16 +502,15 @@ function closingParts(plain: string): ClosingParts {
   return {
     earlier: sentences.slice(0, -1),
     closing: [...sentences.slice(-1), ...items, ...introduced],
-    asksBeforeList: items.length > 0 && /[?？]/u.test(intro ?? ""),
+    asksBeforeList: items.length > 0 && isUserQuestion(intro ?? ""),
   };
 }
 
 export function leavesWorkUndone(answer: string | undefined): boolean {
   const text = answer?.trim() ?? "";
   if (text.length === 0 || text.length > UNDONE_WORK_ANSWER_MAX) return false;
-  const plain = text
-    .replace(/^(\s*)\*\s+/gmu, "$1- ")
-    .replace(/[*_`>#¡]/g, "")
+  const plain = stripMarkdown(text)
+    .replaceAll("¡", "")
     .replace(FUTURE_CHECK_IN, "")
     .trimEnd()
     .replace(NOTHING_FROM_USER, "");

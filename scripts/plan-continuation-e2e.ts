@@ -1045,7 +1045,6 @@ try {
   await check("an open plan waits for the user when the finish check says so, and else continues", async () => {
     const agent = await createAgent("Approver");
     const portuguese = "Etapa 1 concluída. Aguardo sua aprovação para aplicar a migração.";
-    const listed = "Can I apply the migration?\n\n- It changes 40 rows\n- It takes 2 minutes";
     const cases: { name: string; answer: string; verdict: Verdict; waits: boolean; commands?: string[] }[] = [
       {
         name: "approval",
@@ -1058,12 +1057,6 @@ try {
         name: "approval with no tool",
         answer: portuguese,
         verdict: { verdict: "user", missing: "approval with no tool" },
-        waits: true,
-      },
-      {
-        name: "question before a list",
-        answer: listed,
-        verdict: { verdict: "user", missing: "question before a list" },
         waits: true,
       },
       {
@@ -8891,6 +8884,33 @@ try {
     );
     assert.deepEqual(run.chat, ["I collected the prices."], "The first answer is the report.");
     return { turns: run.turns.length, report: run.chat };
+  });
+
+  await check("a question followed by a list of options does not continue", async () => {
+    const agent = await createAgent("OptionAsker");
+    const answers = [
+      "Can I apply the migration?\n\n- It changes 40 rows\n- It takes 2 minutes",
+      "Which storage backend should I use?\n\n- Postgres: better for relational queries\n- SQLite: simpler local setup",
+    ];
+    for (const [index, answer] of answers.entries()) {
+      const mark = loggedTurns().length;
+      const checks = loggedChecks().length;
+      const id = await send(
+        agent.id,
+        `Choose option ${index + 1}. ${plan({
+          steps: [
+            [`Prepare ${index + 1}`, "completed"],
+            [`Apply ${index + 1}`, "pending"],
+          ],
+          answer,
+        })}`,
+      );
+      assert.equal(await settled(id), "completed");
+      assert.equal(turnsSince(mark).length, 1, `No continuation turn runs after: ${answer}`);
+      assert.equal(loggedChecks().length, checks, `No open-plan finish check runs after: ${answer}`);
+    }
+    assert.equal(continuationLines(agent.id).length, 0);
+    return { answers: answers.length };
   });
 
   report.passed = true;
